@@ -1,11 +1,12 @@
+from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.chrome.options import Options
 import time
-from datetime import time
-def fetch_cookies(cookie_file='cookies.txt'):
-    """Fetch YouTube cookies using Selenium and save to a file."""
+
+def load_cookies(cookie_file='cookies.txt'):
+    """Load cookies from file and add to the Selenium session."""
     options = Options()
-    #options.add_argument("--headless")  # Use headless if you want no browser window to show
+    options.add_argument("--headless")  # Optional: Run in headless mode (without GUI)
     options.add_argument("--disable-gpu")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
@@ -13,32 +14,35 @@ def fetch_cookies(cookie_file='cookies.txt'):
     driver = webdriver.Chrome(options=options)
     driver.get("https://www.youtube.com")
 
-    # Automate login process
-    login_button = driver.find_element(By.XPATH, '//yt-formatted-string[text()="Sign in"]')
-    login_button.click()
+    # Wait for the page to load
+    time.sleep(3)
 
-    # Wait for login form to load
-    driver.implicitly_wait(5)  # Wait a bit for the form to appear
+    # Load cookies from file and add to the browser session
+    with open(cookie_file, "r") as f:
+        cookies = f.readlines()
+        for cookie in cookies:
+            cookie_parts = cookie.strip().split("\t")
+            cookie_dict = {
+                'domain': cookie_parts[0],
+                'path': cookie_parts[2],
+                'secure': cookie_parts[3] == 'TRUE',
+                'expiry': int(cookie_parts[4]) if cookie_parts[4] != '0' else None,
+                'name': cookie_parts[5],
+                'value': cookie_parts[6]
+            }
+            driver.add_cookie(cookie_dict)
 
-    # Input credentials (you can modify this section for your use)
-    email_input = driver.find_element(By.ID, 'identifierId')
-    email_input.send_keys("your_email_here@gmail.com")
-    email_input.send_keys(Keys.RETURN)
-    
-    driver.implicitly_wait(5)
+    # Refresh the page after adding cookies to maintain the session
+    driver.refresh()
+    time.sleep(3)
 
-    password_input = driver.find_element(By.NAME, 'password')
-    password_input.send_keys("your_password_here")
-    password_input.send_keys(Keys.RETURN)
+    # You are now logged in and can proceed with any automated actions on YouTube
+    print("Logged in with cookies.")
 
-    # After login, wait for the user to manually complete any additional verification steps
-    driver.implicitly_wait(10)
+    # Do your automated tasks here (e.g., download video)
 
-    # Save cookies in a format compatible with yt-dlp
-    with open(cookie_file, "w") as f:
-        for cookie in driver.get_cookies():
-            f.write(f"{cookie['domain']}\tTRUE\t{cookie['path']}\t{str(cookie.get('secure', 'FALSE')).upper()}\t"
-                    f"{cookie.get('expiry', '0')}\t{cookie['name']}\t{cookie['value']}\n")
-
+    # Close the browser
     driver.quit()
-    print(f"Cookies saved to {cookie_file}")
+
+# Call the function to log in using cookies
+load_cookies('cookies.txt')

@@ -76,12 +76,8 @@ WSGI_APPLICATION = "YTD.wsgi.application"
 # Database setup
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": "railway",
-        "USER":"postgres",
-        "PASSWORD":"MJwAVElMTCOHHJJqnPmCEvGJGuilFdiP",
-        "HOST":"junction.proxy.rlwy.net",
-        "PORT":"31017",
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
     }
 }
 
