@@ -58,20 +58,18 @@
                     <div class="form-group">
                         <label for="qualityOptions">Select Quality:</label>
                         {% for stream in details.streams %}
-                            {% if stream.resolution or stream.abr %}
-                                <div class="form-check">
-                                    <input 
-                                        type="radio" 
-                                        id="stream_{{ forloop.counter }}" 
-                                        name="selected_quality" 
-                                        value="{{ stream.format_id }}" 
-                                        class="form-check-input">
-                                    <label for="stream_{{ forloop.counter }}" class="form-check-label">
-                                        {{ stream.resolution|default:"Audio Only" }} - 
-                                        {{ stream.filesize|default:"Unknown size"|filesizeformat }}
-                                    </label>
-                                </div>
-                            {% endif %}
+                            <div class="form-check">
+                                <input 
+                                    type="radio" 
+                                    id="stream_{{ forloop.counter }}" 
+                                    name="selected_quality" 
+                                    value="{{ stream.format_id }}" 
+                                    class="form-check-input">
+                                <label for="stream_{{ forloop.counter }}" class="form-check-label">
+                                    {{ stream.label }} - 
+                                    {{ stream.filesize|default:"Unknown size"|filesizeformat }}
+                                </label>
+                            </div>
                         {% endfor %}
                     </div>
                     <button type="submit" name="download" class="btn btn-success btn-block">Download</button>
@@ -93,7 +91,3 @@
     <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/js/bootstrap.min.js"></script>
 </body>
 </html>
-
-
-
-
