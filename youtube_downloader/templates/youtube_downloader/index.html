@@ -1,93 +1,249 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>YouTube Downloader</title>
-    <!-- Bootstrap CSS -->
-    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/css/bootstrap.min.css">
+    <link rel="stylesheet" href="{% static 'youtube_downloader/css/style.css' %}">
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <style>
-        body {
-            background-color: #f8f9fa;
+        body { font-family: Arial, sans-serif; margin: 40px; text-align: center; }
+        .thumbnail { width: 320px; border-radius: 8px; margin-top: 20px; }
+        .btn { padding: 10px 20px; border-radius: 6px; background: #007bff; color: white; border: none; cursor: pointer; }
+        .btn:hover { background: #0056b3; }
+        select { margin: 10px; padding: 6px 12px; border-radius: 4px; }
+        .loader { color: gray; font-style: italic; }
+        #progress, #video-progress { margin-top: 10px; }
+        progress { 
+            width: 320px; 
+            height: 14px; 
+            margin-top: 6px; 
+            transition: all 0.3s ease;
+            border-radius: 8px;
+            overflow: hidden;
         }
-        .thumbnail img {
-            max-width: 100%;
-            height: auto;
+        progress::-webkit-progress-bar {
+            background-color: #f0f0f0;
+            border-radius: 8px;
         }
-        .form-check {
-            margin-bottom: 0.5rem;
+        progress::-webkit-progress-value {
+            background-color: #28a745;
+            border-radius: 8px;
+            transition: width 0.3s ease;
+        }
+        progress::-moz-progress-bar {
+            background-color: #28a745;
+            border-radius: 8px;
+        }
+        .progress-container {
+            padding: 10px;
+            border-radius: 6px;
+            background-color: #f9f9f9;
+            margin-top: 10px;
+        }
+        .progress-status {
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        .progress-message {
+            color: #666;
+            font-size: 0.9em;
+            margin-top: 5px;
+            min-height: 20px;
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <h1 class="mt-5 text-center">YouTube Downloader</h1>
-        <hr>
+<h1>YouTube Downloader</h1>
 
-        <!-- Form to Get Video/Playlist Details -->
-        <form method="post" class="mt-3">
-            {% csrf_token %}
-            <div class="form-group">
-                <label for="urlInput">Enter YouTube Video/Playlist URL:</label>
-                <input 
-                    type="url" 
-                    id="urlInput" 
-                    name="url" 
-                    class="form-control" 
-                    placeholder="Paste the URL here..." 
-                    required>
-            </div>
-            <button type="submit" class="btn btn-primary btn-block">Get Details</button>
-        </form>
+<form id="fetch-form" method="post" action="">
+    {% csrf_token %}
+    <input id="url-input" type="text" name="url" placeholder="Enter YouTube video or playlist URL"
+           style="width: 350px; padding: 8px;">
+    <button id="fetch-btn" type="submit" class="btn">Fetch</button>
+</form>
 
-        <!-- Display Video/Playlist Details -->
-        {% if details %}
-            <div class="mt-5">
-                <h2>Details</h2>
-                <p><strong>Title:</strong> {{ details.title }}</p>
-                <p><strong>Description:</strong> {{ details.description }}</p>
-                <div class="thumbnail">
-                    <img src="{{ details.thumbnail_url|default:'placeholder.jpg' }}" alt="Thumbnail">
-                </div>
-                <hr>
+<div id="result" style="margin-top: 20px;"></div>
 
-                <!-- Quality Selection -->
-                <form method="post" class="mt-4">
-                    {% csrf_token %}
-                    <input type="hidden" name="url" value="{{ url }}">
-                    <div class="form-group">
-                        <label for="qualityOptions">Select Quality:</label>
-                        {% for stream in details.streams %}
-                            <div class="form-check">
-                                <input 
-                                    type="radio" 
-                                    id="stream_{{ forloop.counter }}" 
-                                    name="selected_quality" 
-                                    value="{{ stream.format_id }}" 
-                                    class="form-check-input">
-                                <label for="stream_{{ forloop.counter }}" class="form-check-label">
-                                    {{ stream.label }} - 
-                                    {{ stream.filesize|default:"Unknown size"|filesizeformat }}
-                                </label>
+<script>
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+const csrftoken = getCookie('csrftoken');
+
+$("#fetch-form").on("submit", function(e) {
+    e.preventDefault();
+    const url = $("#url-input").val().trim();
+    if (!url) { alert("Please enter a URL"); return; }
+    $("#result").html('<p class="loader">Fetching details…</p>');
+
+    $.ajax({
+        url: "{% url 'youtube_downloader:api_playlist_details' %}",
+        method: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ url: url }),
+        headers: { "X-CSRFToken": csrftoken },
+        success: function(data) { renderResult(data, url); },
+        error: function() { $("#result").html('<p style="color:red;">Failed to fetch details.</p>'); }
+    });
+});
+
+function renderResult(data, sourceUrl) {
+    if (!data) { $("#result").html('<p style="color:red;">No data returned.</p>'); return; }
+
+    const pollProgress = (progressKey, progressEl) => {
+        let lastPercent = -1;
+        const poll = () => {
+            $.get("{% url 'youtube_downloader:api_download_progress' %}", { url: progressKey })
+                .done(resp => {
+                    if (!resp) return;
+                    const pct = resp.percent || 0;
+                    const status = resp.status || "";
+                    const message = resp.message || "";
+                    
+                    // Build status text
+                    const statusText = status.charAt(0).toUpperCase() + status.slice(1);
+                    const statusColor = status === "finished" ? "green" : status === "failed" ? "red" : "blue";
+                    
+                    progressEl.html(`
+                        <div class="progress-container">
+                            <div class="progress-status" style="color: ${statusColor};">
+                                ${statusText}: ${pct}%
                             </div>
-                        {% endfor %}
-                    </div>
-                    <button type="submit" name="download" class="btn btn-success btn-block">Download</button>
-                </form>
-            </div>
-        {% endif %}
+                            <progress value="${pct}" max="100"></progress>
+                            <div class="progress-message">${message || '&nbsp;'}</div>
+                        </div>
+                    `);
+                    
+                    lastPercent = pct;
+                    
+                    // Continue polling unless finished or error
+                    if (status !== "finished" && status !== "error" && status !== "failed") {
+                        setTimeout(poll, 300);
+                    }
+                })
+                .fail(() => setTimeout(poll, 500));
+        };
+        poll();
+    };
 
-        <!-- Error Message Display -->
-        {% if error_message %}
-            <div class="alert alert-danger mt-4">
-                {{ error_message }}
-            </div>
-        {% endif %}
-    </div>
+    // ---------------- Playlist UI ----------------
+    if (data.video_count && data.videos) {
+        const playlistId = sourceUrl || data.id;
+        let html = `<h3>${data.title || "Playlist"}</h3>
+                    <p>${data.video_count} videos found</p>`;
+        if (data.thumbnail_url) html += `<div><img src="${data.thumbnail_url}" class="thumbnail"></div>`;
+        html += `<label>Choose Quality (applies to all videos):</label>
+                 <select id="playlist-quality"><option>Fetching qualities...</option></select><br>
+                 <label><input type="checkbox" id="audio-only"> Audio only (MP3)</label><br>
+                 <button class="btn" id="download-playlist">Download Playlist</button>
+                 <div id="progress"></div>`;
+        $("#result").html(html);
 
-    <!-- Bootstrap JS and dependencies -->
-    <script src="https://code.jquery.com/jquery-3.2.1.slim.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.12.9/umd/popper.min.js"></script>
-    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/js/bootstrap.min.js"></script>
+        // Poll available qualities
+        const pollQualities = () => {
+            $.get("{% url 'youtube_downloader:api_get_qualities' %}", { url: playlistId })
+                .done(resp => {
+                    const qualities = resp.qualities || [];
+                    if (qualities.length > 0) {
+                        const opts = qualities.map(q => `<option value="${q.id}">${q.label}</option>`).join("");
+                        $("#playlist-quality").html(opts);
+                    } else setTimeout(pollQualities, 1500);
+                })
+                .fail(() => setTimeout(pollQualities, 2000));
+        };
+        pollQualities();
+
+        $("#download-playlist").on("click", function() {
+            const selectedQuality = $("#playlist-quality").val();
+            const audioOnly = $("#audio-only").is(":checked");
+            $.ajax({
+                url: "{% url 'youtube_downloader:api_start_playlist_download' %}",
+                type: "POST",
+                contentType: "application/json",
+                data: JSON.stringify({ url: sourceUrl || playlistId, quality: selectedQuality, audio_only: audioOnly }),
+                headers: { "X-CSRFToken": csrftoken },
+                success: function(resp) {
+                    const pk = resp.progress_key || playlistId;
+                    alert("✅ Playlist download started.");
+                    $("#progress").html(`
+                        <div class="progress-container">
+                            <div class="progress-status" style="color: blue;">Starting: 0%</div>
+                            <progress value="0" max="100"></progress>
+                            <div class="progress-message">Initializing download...</div>
+                        </div>
+                    `);
+                    pollProgress(pk, $("#progress"));
+                },
+                error: function(xhr) {
+                    let msg = "❌ Failed to start download";
+                    try { const j = JSON.parse(xhr.responseText); if (j && j.error) msg = "❌ " + j.error; } catch(e){}
+                    $("#result").prepend(`<p style="color:red;">${msg}</p>`);
+                }
+            });
+        });
+
+    } 
+    // ---------------- Single video UI ----------------
+    else if (data.title) {
+        let html = `<h3>${data.title}</h3>`;
+        if (data.thumbnail_url) html += `<div><img src="${data.thumbnail_url}" class="thumbnail"></div>`;
+        const streams = data.streams || [];
+        const opts = streams.length > 0 ? streams.map(s => `<option value="${s.format_id}">${s.label}</option>`).join("") : `<option value="">No qualities found</option>`;
+        html += `<form id="video-download-form">
+                    <label>Choose Quality:</label>
+                    <select name="quality" id="video-quality">${opts}</select><br>
+                    <label><input type="checkbox" id="video-audio-only"> Audio only (MP3)</label><br>
+                    <button type="submit" class="btn">Download</button>
+                 </form>
+                 <div id="video-progress"></div>`;
+        $("#result").html(html);
+
+        $("#video-download-form").on("submit", function(e) {
+            e.preventDefault();
+            const q = $("#video-quality").val();
+            const audioOnly = $("#video-audio-only").is(":checked");
+            $.ajax({
+                url: "{% url 'youtube_downloader:api_start_playlist_download' %}",
+                type: "POST",
+                contentType: "application/json",
+                data: JSON.stringify({ url: sourceUrl || data.id, quality: q, audio_only: audioOnly }),
+                headers: { "X-CSRFToken": csrftoken },
+                success: function(resp) {
+                    const pk = resp.progress_key || data.id;
+                    $("#video-progress").html(`
+                        <div class="progress-container">
+                            <div class="progress-status" style="color: blue;">Starting: 0%</div>
+                            <progress value="0" max="100"></progress>
+                            <div class="progress-message">Initializing download...</div>
+                        </div>
+                    `);
+                    pollProgress(pk, $("#video-progress"));
+                },
+                error: function(xhr) {
+                    let msg = "❌ Failed to start download";
+                    try { const j = JSON.parse(xhr.responseText); if (j && j.error) msg = "❌ " + j.error; } catch(e){}
+                    $("#video-progress").prepend(`<p style="color:red;">${msg}</p>`);
+                }
+            });
+        });
+    } 
+    else {
+        $("#result").html('<p>Could not identify as playlist or video.</p>');
+    }
+}
+</script>
 </body>
 </html>

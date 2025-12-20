@@ -11,10 +11,13 @@ https://docs.djangoproject.com/en/5.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+# Add the project directory to the system path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-_nndl&39rfe8b(fo5bt-*#wp!#*m47al04ie-#-iqorqn2mu)p")
@@ -54,8 +57,8 @@ ROOT_URLCONF = "YTD.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
-        "APP_DIRS": True,
+        "DIRS": [],  # or add your project-level templates dir
+        "APP_DIRS": True,  # <-- This must be True
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.debug",
@@ -66,6 +69,7 @@ TEMPLATES = [
         },
     },
 ]
+
 
 WSGI_APPLICATION = "YTD.wsgi.application"
 
@@ -116,10 +120,11 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.0/howto/static-files/
 
 # Static files settings
-STATIC_URL = "/static/"
-STATICFILES_DIR = [os.path.join(BASE_DIR, "static")]
-STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles_build", "static")  # Where static files are collected
+STATIC_URL = '/static/'
+STATICFILES_DIRS = [BASE_DIR / "youtube_downloader" / "static"]
+STATIC_ROOT = BASE_DIR / "staticfiles_build" / "static"  # Where static files are collected
 
+# Media files settings
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'static/images')
 # Default primary key field type

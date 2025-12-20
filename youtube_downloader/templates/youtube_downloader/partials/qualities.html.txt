@@ -1,0 +1,9 @@
+{% if qualities %}
+<select id="quality-select">
+    {% for q in qualities %}
+        <option value="{{ q }}">{{ q }}</option>
+    {% endfor %}
+</select>
+{% else %}
+<p class="loader">Loading available qualities...</p>
+{% endif %}
