@@ -8,6 +8,9 @@ from time import sleep
 import yt_dlp
 from pydub import AudioSegment
 
+from .cookie_manager import CookieManager
+from .formats import FormatHelper
+
 logger = logging.getLogger("youtube_downloader.video_downloader")
 logger.setLevel(logging.INFO)
 
@@ -24,7 +27,7 @@ class VideoDownloader:
         self.audio_only = audio_only
         self.max_retries = max_retries
         self.base_dir = base_dir or os.path.join(os.path.expanduser("~"), "Downloads")
-        self.cookiefile = os.path.join(os.getcwd(), "cookies.txt")  # project root cookies
+        self.cookiefile = CookieManager.COOKIE_FILE
 
     # ----------------------------
     # Utils
@@ -37,19 +40,43 @@ class VideoDownloader:
         title = re.sub(r'[<>:"/\\|?*]', "", title).rstrip(" .")
         return title[:255]
 
+    def _cleanup_partial_files(self, filepath):
+        if not filepath:
+            return
+        candidates = [filepath]
+        if not filepath.lower().endswith(".part"):
+            candidates.append(f"{filepath}.part")
+        for candidate in candidates:
+            try:
+                if os.path.exists(candidate):
+                    os.remove(candidate)
+            except OSError:
+                pass
+
+    def _is_audio_only_result(self, info):
+        if self.audio_only:
+            return False
+        if info.get("height") is not None:
+            return False
+        if info.get("vcodec") == "none":
+            return True
+        for requested in info.get("requested_downloads") or []:
+            if requested.get("height") is None or requested.get("vcodec") == "none":
+                return True
+        return False
+
     # ----------------------------
     # yt-dlp options
     # ----------------------------
 
-    def _common_ydl_opts(self, outtmpl, progress_hooks=None, noplaylist=True, fmt=None):
+    def _common_ydl_opts(self, outtmpl, progress_hooks=None, noplaylist=True, fmt=None, ignore_errors=True):
         opts = {
             "outtmpl": outtmpl,
             "continuedl": bool(self.resume),
-            "merge_output_format": "mp4",
             "noplaylist": bool(noplaylist),
             "progress_hooks": progress_hooks or [],
             "quiet": True,
-            "ignoreerrors": True,
+            "ignoreerrors": bool(ignore_errors),
             # Improve resilience for fragmented/dash downloads
             "retries": 10,
             "fragment_retries": 10,
@@ -57,7 +84,10 @@ class VideoDownloader:
             "age_limit": 99,  # Allow age-restricted content
             "cookiefile": self.cookiefile,  # use cookies.txt
             "extractor_args": {
-                "youtube": {"innertube_client": "web", "player_skip": ["js"]}
+                "youtube": {
+                    "innertube_client": ["android", "ios", "web"],   # use multiple clients to avoid SABR issues
+                    "player_skip": ["js", "configs"],  # skip problematic player extraction
+                }
             },
             "http_headers": {
                 "User-Agent": (
@@ -71,27 +101,43 @@ class VideoDownloader:
         if fmt:
             opts["format"] = fmt
 
+        if self.audio_only:
+            opts["postprocessors"] = [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "192",
+                }
+            ]
+        else:
+            opts["merge_output_format"] = "mp4"
+            opts["recode_video"] = "mp4"
+
         return opts
+
+    # ----------------------------
+    # Format selection helpers
+    # ----------------------------
+
+    def get_format_with_fallback(self, preferred_format, streams, audio_only=False, fallback_chain=None):
+        return FormatHelper.select_with_fallback(preferred_format, streams, audio_only=audio_only, fallback_chain=fallback_chain)
 
     # ----------------------------
     # Video download
     # ----------------------------
 
     def download_video(self, video_url, selected_quality=None, progress_cache_key=None, playlist_folder=None):
-        fmt = "bestaudio[abr<=128]/bestaudio" if self.audio_only else (selected_quality or "bestvideo+bestaudio/best")
-        # Allow selecting a specific audio format id when audio_only is requested.
-        if self.audio_only:
-            # if user supplied a combined format like '137+140', pick the audio part
-            if selected_quality and "+" in selected_quality:
-                audio_part = selected_quality.split("+", 1)[1]
-                fmt = audio_part
-                print(f"Audio-only requested; using audio part '{audio_part}' from '{selected_quality}'")
-            else:
-                fmt = selected_quality or "bestaudio[abr<=128]/bestaudio"
-        else:
-            fmt = selected_quality or "bestvideo+bestaudio/best"
+        retry_count = [0]
+        current_percent = [0]
+        fmt = FormatHelper.DEFAULT_AUDIO if self.audio_only else FormatHelper.DEFAULT_VIDEO
+
+        if selected_quality:
+            details = VideoDetailsFetcher.get_video_details(video_url)
+            streams = details["streams"] if details and details.get("streams") else []
+            fmt = FormatHelper.get_ytdl_format(selected_quality, streams, audio_only=self.audio_only)
+
         print(f"Starting download for {video_url} with format: {fmt}, audio_only: {self.audio_only}")
-        
+
         # Use playlist_folder if provided, otherwise use base_dir
         output_dir = playlist_folder or self.base_dir
         outtmpl = os.path.join(output_dir, "%(title)s.%(ext)s")
@@ -108,27 +154,35 @@ class VideoDownloader:
                         pct = int(float(pct))
                     except Exception:
                         pct = 0
-                    # Include more details about the download
+                    current_percent[0] = pct
                     filename = d.get("filename", "").split("\\")[-1] if d.get("filename") else "downloading"
                     eta = d.get("_eta_str", "")
                     speed = d.get("_speed_str", "")
-                    message = f"{filename} - {speed} {eta}"
+                    retry_label = f" [Retry {retry_count[0]}/{self.max_retries}]" if retry_count[0] else ""
+                    message = f"{filename}{retry_label} - {speed} {eta}".strip()
                     cache.set(progress_cache_key, {
-                        "status": "downloading", 
+                        "status": "downloading",
                         "percent": pct,
-                        "message": message
+                        "message": message,
+                        "speed": speed,
+                        "retry_count": retry_count[0],
                     }, 3600)
                 elif d.get("status") == "finished":
                     cache.set(progress_cache_key, {
-                        "status": "processing", 
+                        "status": "processing",
                         "percent": 100,
-                        "message": "Processing downloaded file..."
+                        "message": "Processing downloaded file...",
+                        "retry_count": retry_count[0],
                     }, 3600)
             except Exception:
                 logger.exception("progress hook failed")
 
-        opts = self._common_ydl_opts(outtmpl, [hook] if progress_cache_key else [], True, fmt)
+        opts = self._common_ydl_opts(outtmpl, [hook] if progress_cache_key else [], True, fmt, ignore_errors=False)
+        fallback_fmt = FormatHelper.DEFAULT_AUDIO if self.audio_only else FormatHelper.DEFAULT_VIDEO
+        safe_fallback_fmt = FormatHelper.SAFER_VIDEO if not self.audio_only else FormatHelper.DEFAULT_AUDIO
+        initial_fmt = fmt
         tried_formats = [fmt]
+        downloaded_filename = None
 
         for attempt in range(1, self.max_retries + 1):
             try:
@@ -137,39 +191,90 @@ class VideoDownloader:
                     if not info:
                         return None
 
-                    # Log the actual quality being downloaded
+                    requested = info.get("requested_downloads") or []
+                    filename = ydl.prepare_filename(info)
+                    if requested and requested[0].get("filepath"):
+                        filename = requested[0]["filepath"]
+                    downloaded_filename = filename
+
+                    if self._is_audio_only_result(info):
+                        self._cleanup_partial_files(filename)
+                        raise RuntimeError("Video download returned audio-only stream")
+
                     format_note = info.get('format_note', 'unknown')
                     abr = info.get('abr')
                     height = info.get('height')
-                    if abr:
-                        quality_str = f"{abr}kb/s audio"
-                    elif height:
+                    if height is not None:
                         quality_str = f"{height}p"
+                        if abr:
+                            quality_str += f" @ {abr}kb/s"
+                    elif abr:
+                        quality_str = f"{abr}kb/s audio"
                     else:
                         quality_str = format_note
-                    print(f"Downloading {video_url} at {quality_str}")
-
-                    filename = ydl.prepare_filename(info)
+                    print(f"Downloading {video_url} at {quality_str} (format_id={info.get('format_id', 'unknown')})")
 
                     if self.audio_only:
-                        # convert any downloaded audio container to mp3
-                        if not filename.lower().endswith(".mp3"):
-                            print(f"Converting {filename} to MP3")
-                            return self.convert_to_mp3(filename)
-                        else:
+                        mp3_file = os.path.splitext(filename)[0] + ".mp3"
+                        if filename.lower().endswith(".mp3") and os.path.exists(filename):
                             print(f"Downloaded file: {filename}")
                             return filename
+                        if os.path.exists(mp3_file):
+                            print(f"Downloaded file: {mp3_file}")
+                            return mp3_file
+                        if os.path.exists(filename):
+                            print(f"Converting {filename} to MP3")
+                            return self.convert_to_mp3(filename)
+                        logger.warning(f"Audio-only file not found after yt-dlp: {filename}")
+                        return None
 
                     print(f"Downloaded file: {filename}")
                     return filename
 
             except Exception as e:
+                retry_count[0] = attempt
                 error_str = str(e)
-                # Log full exception for debugging
                 logger.exception(f"Download error (attempt {attempt}): {e}")
-                # Handle a common transient fragment error more aggressively
+                if downloaded_filename:
+                    self._cleanup_partial_files(downloaded_filename)
+                if progress_cache_key:
+                    try:
+                        from django.core.cache import cache
+                        cache.set(progress_cache_key, {
+                            "status": "retrying",
+                            "percent": current_percent[0],
+                            "message": f"Retry {attempt}/{self.max_retries}: {error_str[:120]}",
+                            "retry_count": attempt,
+                        }, 3600)
+                    except Exception:
+                        pass
+
+                if fmt != fallback_fmt:
+                    if fmt == initial_fmt and attempt < 3:
+                        print(
+                            f"Selected quality failed on attempt {attempt}; retrying the same format to preserve requested quality: {fmt}"
+                        )
+                        sleep(1)
+                        continue
+
+                    next_fmt = None
+                    if attempt == 3 and fmt != safe_fallback_fmt:
+                        next_fmt = safe_fallback_fmt
+                        print(
+                            f"Selected quality still failing on attempt {attempt}; falling back to safe progressive format: {next_fmt}"
+                        )
+                    elif attempt >= 4 and fmt != fallback_fmt:
+                        next_fmt = fallback_fmt
+                        print(f"Selected quality still failing; trying broader safer format: {fallback_fmt}")
+
+                    if next_fmt:
+                        fmt = next_fmt
+                        opts = self._common_ydl_opts(outtmpl, [hook] if progress_cache_key else [], True, fmt)
+                        tried_formats.append(fmt)
+                        sleep(1)
+                        continue
+
                 if "Did not get any data blocks" in error_str:
-                    # short backoff and retry
                     if attempt == self.max_retries:
                         return None
                     sleep(1 * attempt)
@@ -185,16 +290,15 @@ class VideoDownloader:
     # Playlist download
     # ----------------------------
 
-    def download_playlist(self, playlist_url, selected_quality=None, progress_cache_key=None):
+    def download_playlist(self, playlist_url, selected_quality=None, progress_cache_key=None, fallback_chain=None):
         # Safer playlist downloader: iterate videos and validate selected_quality per video.
         os.makedirs(self.base_dir, exist_ok=True)
 
         # Fetch playlist entries quickly
         plist = VideoDetailsFetcher.get_playlist_details_fast(playlist_url)
         if not plist or not plist.get("videos"):
-            # fallback to default behavior if fast fetch fails
             outtmpl = os.path.join(self.base_dir, "%(playlist)s", "%(title)s.%(ext)s")
-            opts = self._common_ydl_opts(outtmpl, [], noplaylist=False, fmt=(selected_quality or "bestvideo+bestaudio/best"))
+            opts = self._common_ydl_opts(outtmpl, [], noplaylist=False, fmt=(selected_quality or "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"))
             for attempt in range(1, self.max_retries + 1):
                 try:
                     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -210,7 +314,6 @@ class VideoDownloader:
 
         from django.core.cache import cache
 
-        # Create playlist folder using the playlist title
         playlist_title = plist.get("title") or "Playlist"
         playlist_title = self.sanitize_filename(playlist_title)
         playlist_folder = os.path.join(self.base_dir, playlist_title)
@@ -221,7 +324,6 @@ class VideoDownloader:
             if not video_url:
                 continue
 
-            # fetch latest streams for this video and verify selected_quality exists
             details = VideoDetailsFetcher.get_video_details(video_url)
             if not details:
                 cache.set(progress_cache_key, {"status": "skipped", "percent": int((completed/total)*100), "message": f"failed to fetch details for {video_url}"}, 3600)
@@ -229,22 +331,23 @@ class VideoDownloader:
 
             available_ids = {s.get("format_id") for s in details["streams"] if s.get("format_id")}
 
-            # If audio_only was requested, ensure an audio stream is available
             if self.audio_only:
-                has_audio = any((s for s in details["streams"] if "Audio" in s.get("label", "")))
+                has_audio = any((s for s in details["streams"] if "Audio" in s.get("label", "") or s.get("height") is None))
                 if not has_audio:
                     cache.set(progress_cache_key, {"status": "skipped", "percent": int((completed/total)*100), "message": f"no audio for {v.get('title') or video_url}"}, 3600)
                     continue
 
-            # If a specific quality was requested, ensure it's available for this video
-            if selected_quality:
-                if selected_quality not in available_ids:
-                    cache.set(progress_cache_key, {"status": "skipped", "percent": int((completed/total)*100), "message": f"{selected_quality} unavailable for {v.get('title') or video_url}"}, 3600)
-                    continue
+            chosen_quality = self.get_format_with_fallback(selected_quality, details["streams"], audio_only=self.audio_only, fallback_chain=fallback_chain)
+            if not chosen_quality:
+                cache.set(progress_cache_key, {"status": "skipped", "percent": int((completed/total)*100), "message": f"no valid format available for {v.get('title') or video_url}"}, 3600)
+                continue
 
-            # Download this single video with validated format to the playlist folder
-            cache.set(progress_cache_key, {"status": "downloading", "percent": int((completed/total)*100), "message": f"[{idx}/{total}] downloading {v.get('title') or video_url}"}, 3600)
-            result = self.download_video(video_url, selected_quality, progress_cache_key, playlist_folder)
+            fallback_note = ""
+            if selected_quality and chosen_quality != selected_quality:
+                fallback_note = f" (fallback to {chosen_quality})"
+
+            cache.set(progress_cache_key, {"status": "downloading", "percent": int((completed/total)*100), "message": f"[{idx}/{total}] downloading {v.get('title') or video_url}{fallback_note}"}, 3600)
+            result = self.download_video(video_url, chosen_quality, progress_cache_key, playlist_folder)
             if result:
                 completed += 1
                 cache.set(progress_cache_key, {"status": "downloading", "percent": int((completed/total)*100), "message": f"[{idx}/{total}] completed {v.get('title') or video_url}"}, 3600)
@@ -281,7 +384,7 @@ class VideoDownloader:
 class VideoDetailsFetcher:
     """Fetch metadata, stream qualities, and playlist information."""
 
-    cookiefile = os.path.join(os.getcwd(), "cookies.txt")
+    cookiefile = CookieManager.COOKIE_FILE
 
     @staticmethod
     def _ydl_opts(flat=False):
@@ -290,10 +393,13 @@ class VideoDetailsFetcher:
             "skip_download": True,
             "extract_flat": flat,
             "ignoreerrors": True,
-            "age_limit": 99,  # Allow age-restricted content
-            "cookiefile": VideoDetailsFetcher.cookiefile,  # use cookies.txt
+            "age_limit": 99,
+            "cookiefile": VideoDetailsFetcher.cookiefile,
             "extractor_args": {
-                "youtube": {"innertube_client": "web", "player_skip": ["js"]}
+                "youtube": {
+                    "innertube_client": ["ios", "web", "android"],  # try multiple clients for better format detection
+                    "player_skip": ["js", "configs"],
+                }
             },
         }
 
@@ -370,13 +476,16 @@ class VideoDetailsFetcher:
         if not videos:
             return []
 
-        sample = videos[::step]
+        sample = videos[::step] or videos
 
         def fetch(video):
             d = VideoDetailsFetcher.get_video_details(video["url"])
             if not d:
                 return set()
-            return {s["format_id"] for s in d["streams"] if s.get("format_id")}
+            qualities = {f"{s['height']}p" for s in d["streams"] if s.get("height")}
+            if any("Audio" in s.get("label", "") or s.get("height") is None for s in d["streams"]):
+                qualities.add("audio")
+            return qualities
 
         sets = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
@@ -392,16 +501,24 @@ class VideoDetailsFetcher:
         if not sets:
             return []
 
-        common_qualities = sorted(set.intersection(*sets))
-        if common_qualities:
-            # Get labels from the first video
-            d = VideoDetailsFetcher.get_video_details(sample[0]["url"])
-            if d:
-                label_map = {s["format_id"]: s.get("label", s["format_id"]) for s in d["streams"]}
-                return [{'id': q, 'label': label_map.get(q, q)} for q in common_qualities]
-            else:
-                return [{'id': q, 'label': q} for q in common_qualities]
-        return []
+        common_qualities = set.intersection(*sets)
+        if not common_qualities:
+            # If no exact common height, fall back to best available.
+            return [{'id': 'best', 'label': 'Best available'}]
+
+        labels = []
+        if 'audio' in common_qualities:
+            labels.append({'id': 'audio', 'label': 'Audio only'})
+            common_qualities.remove('audio')
+
+        sorted_heights = sorted(
+            (q for q in common_qualities if q.endswith('p')),
+            key=lambda label: int(label.rstrip('p')),
+            reverse=True,
+        )
+
+        labels.extend([{'id': q, 'label': q} for q in sorted_heights])
+        return labels
 
     # ----------------------------
     # Stream formatting
@@ -420,26 +537,51 @@ class VideoDetailsFetcher:
         for f in formats:
             if f.get("vcodec") == "none" and f.get("acodec") != "none":
                 abr = f.get("abr") or 0
-                if abr < 64:
-                    continue
+                label = f"Audio – {int(abr)} kbps" if abr else "Audio"
                 streams.append({
                     "format_id": f["format_id"],
-                    "label": f"Audio – {int(abr)} kbps",
+                    "label": label,
                     "filesize": f.get("filesize") or f.get("filesize_approx"),
+                    "has_audio": True,
+                    "has_video": False,
+                    "type": "audio_only",
+                    "abr": abr,
                 })
 
         for f in formats:
             if f.get("vcodec") != "none" and f.get("height"):
-                fid = (
-                    f["format_id"]
-                    if f.get("acodec") != "none"
-                    else f"{f['format_id']}+{best_audio['format_id']}" if best_audio else f["format_id"]
-                )
+                has_audio = f.get("acodec") != "none"
+                height = f["height"]
+                if has_audio:
+                    fid = f["format_id"]
+                    label = f"{height}p (video+audio)"
+                    stream_type = "progressive"
+                else:
+                    if best_audio:
+                        fid = f"{f['format_id']}+{best_audio['format_id']}"
+                        label = f"{height}p (video-only + {int(best_audio.get('abr') or 0)} kbps audio)"
+                    else:
+                        fid = f["format_id"]
+                        label = f"{height}p (video-only)"
+                    stream_type = "video_only"
                 streams.append({
                     "format_id": fid,
-                    "label": f"{f['height']}p",
-                    "height": f["height"],
+                    "label": label,
+                    "height": height,
                     "filesize": f.get("filesize") or f.get("filesize_approx"),
+                    "has_audio": has_audio or bool(best_audio),
+                    "has_video": True,
+                    "type": stream_type,
+                    "vcodec": f.get("vcodec"),
+                    "acodec": f.get("acodec"),
                 })
 
-        return sorted(streams, key=lambda x: (x.get("height", 0)))
+        return sorted(
+            streams,
+            key=lambda x: (
+                0 if x.get("type") == "audio_only" else 1,
+                x.get("height", 0),
+                x.get("abr", 0),
+            ),
+            reverse=True,
+        )

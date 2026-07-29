@@ -1,249 +1,888 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <title>YouTube Downloader</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YTD — YouTube Downloader</title>
     <link rel="stylesheet" href="{% static 'youtube_downloader/css/style.css' %}">
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <style>
-        body { font-family: Arial, sans-serif; margin: 40px; text-align: center; }
-        .thumbnail { width: 320px; border-radius: 8px; margin-top: 20px; }
-        .btn { padding: 10px 20px; border-radius: 6px; background: #007bff; color: white; border: none; cursor: pointer; }
-        .btn:hover { background: #0056b3; }
-        select { margin: 10px; padding: 6px 12px; border-radius: 4px; }
-        .loader { color: gray; font-style: italic; }
-        #progress, #video-progress { margin-top: 10px; }
-        progress { 
-            width: 320px; 
-            height: 14px; 
-            margin-top: 6px; 
-            transition: all 0.3s ease;
+        :root {
+            --bg: #0f0f13;
+            --surface: #1a1a22;
+            --surface2: #22222e;
+            --surface3: #2a2a38;
+            --border: #2e2e3e;
+            --accent: #ff3d5a;
+            --accent2: #ff6b35;
+            --accent-glow: rgba(255,61,90,0.25);
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --text: #f0f0f6;
+            --text2: #a0a0b8;
+            --text3: #606078;
+            --radius: 12px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 20px 16px 60px;
+        }
+
+        /* ---- HEADER ---- */
+        .app-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            max-width: 780px;
+            margin: 0 auto 32px;
+            padding: 16px 0;
+        }
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1.3rem;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+        }
+        .logo-icon {
+            width: 36px; height: 36px;
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px;
+        }
+
+        /* ---- COOKIE WIDGET ---- */
+        .cookie-widget {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 99px;
+            font-size: 0.8rem;
+            color: var(--text2);
+        }
+        .cookie-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--text3);
+            flex-shrink: 0;
+            transition: background 0.3s;
+        }
+        .cookie-dot.fresh { background: var(--success); box-shadow: 0 0 6px var(--success); }
+        .cookie-dot.stale { background: var(--warning); }
+        .cookie-dot.missing { background: var(--accent); }
+        .btn-ghost {
+            background: none; border: none; color: var(--text2);
+            cursor: pointer; font-size: 0.8rem; padding: 0;
+            text-decoration: underline;
+        }
+        .btn-ghost:hover { color: var(--text); }
+
+        /* ---- MAIN CARD ---- */
+        .main-card {
+            max-width: 780px;
+            margin: 0 auto;
+        }
+
+        /* ---- SEARCH BOX ---- */
+        .search-box {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 6px 6px 6px 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .search-box:focus-within {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+        .search-box.invalid { border-color: var(--accent); }
+        #url-input {
+            flex: 1;
+            background: none; border: none; outline: none;
+            color: var(--text);
+            font-size: 0.97rem;
+            min-width: 0;
+        }
+        #url-input::placeholder { color: var(--text3); }
+        .btn {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 10px 18px;
             border-radius: 8px;
+            border: none; cursor: pointer;
+            font-size: 0.9rem; font-weight: 600;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent), var(--accent2));
+            color: white;
+        }
+        .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+        .btn-primary:active { transform: translateY(0); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+        .btn-secondary {
+            background: var(--surface2); color: var(--text2);
+            border: 1px solid var(--border);
+        }
+        .btn-secondary:hover { background: var(--surface3); color: var(--text); }
+        .url-hint {
+            font-size: 0.78rem;
+            color: var(--text3);
+            margin-top: 8px;
+            padding-left: 4px;
+        }
+
+        /* ---- RESULT AREA ---- */
+        #result { margin-top: 24px; }
+
+        /* ---- VIDEO CARD ---- */
+        .video-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
             overflow: hidden;
         }
-        progress::-webkit-progress-bar {
-            background-color: #f0f0f0;
+        .video-meta {
+            display: flex;
+            gap: 16px;
+            padding: 20px;
+            align-items: flex-start;
+        }
+        .thumb-wrap {
+            flex-shrink: 0;
+            width: 180px;
+        }
+        .thumb-wrap img {
+            width: 100%;
             border-radius: 8px;
+            display: block;
         }
-        progress::-webkit-progress-value {
-            background-color: #28a745;
+        .video-info { flex: 1; min-width: 0; }
+        .video-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            line-height: 1.4;
+            margin-bottom: 6px;
+        }
+        .video-badge {
+            display: inline-block;
+            padding: 2px 10px;
+            border-radius: 99px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: var(--surface3);
+            color: var(--text2);
+            margin-bottom: 12px;
+        }
+        .video-badge.playlist { background: rgba(255,61,90,0.15); color: var(--accent); }
+
+        /* ---- DOWNLOAD OPTIONS ---- */
+        .download-options {
+            padding: 16px 20px 20px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+        }
+        .select-wrap { position: relative; }
+        select {
+            appearance: none;
+            background: var(--surface2);
+            border: 1px solid var(--border);
             border-radius: 8px;
-            transition: width 0.3s ease;
+            color: var(--text);
+            padding: 9px 32px 9px 12px;
+            font-size: 0.9rem;
+            cursor: pointer;
+            min-width: 160px;
         }
-        progress::-moz-progress-bar {
-            background-color: #28a745;
-            border-radius: 8px;
+        select:focus { outline: none; border-color: var(--accent); }
+        .select-arrow {
+            position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+            pointer-events: none; color: var(--text3); font-size: 0.8rem;
         }
-        .progress-container {
-            padding: 10px;
-            border-radius: 6px;
-            background-color: #f9f9f9;
-            margin-top: 10px;
+        .toggle-wrap {
+            display: flex; align-items: center; gap: 8px;
+            color: var(--text2); font-size: 0.9rem; cursor: pointer;
+            user-select: none;
         }
-        .progress-status {
-            font-weight: bold;
-            color: #333;
-            margin-bottom: 5px;
+        .toggle {
+            width: 36px; height: 20px;
+            background: var(--surface3); border-radius: 99px;
+            position: relative; transition: background 0.2s; flex-shrink: 0;
+        }
+        .toggle::after {
+            content: '';
+            width: 14px; height: 14px;
+            background: white; border-radius: 50%;
+            position: absolute; left: 3px; top: 3px;
+            transition: left 0.2s;
+        }
+        input[type=checkbox].toggle-input { display: none; }
+        input[type=checkbox].toggle-input:checked + .toggle { background: var(--accent); }
+        input[type=checkbox].toggle-input:checked + .toggle::after { left: 19px; }
+        .dl-spacer { flex: 1; }
+
+        /* ---- PROGRESS ---- */
+        .progress-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-top: 16px;
+        }
+        .progress-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 14px;
+        }
+        .status-badge {
+            padding: 4px 12px; border-radius: 99px;
+            font-size: 0.75rem; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .status-badge.downloading { background: rgba(59,130,246,0.2); color: #60a5fa; }
+        .status-badge.finished   { background: rgba(34,197,94,0.2); color: #4ade80; }
+        .status-badge.failed     { background: rgba(239,68,68,0.2); color: #f87171; }
+        .status-badge.retrying   { background: rgba(245,158,11,0.2); color: #fbbf24; }
+        .status-badge.skipped    { background: rgba(107,114,128,0.2); color: #9ca3af; }
+        .status-badge.starting   { background: rgba(168,85,247,0.2); color: #c084fc; }
+        .overall-percent { font-size: 1.1rem; font-weight: 700; }
+        .progress-bar-wrap {
+            background: var(--surface3);
+            border-radius: 99px;
+            overflow: hidden;
+            height: 8px;
+            margin-bottom: 10px;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), var(--accent2));
+            border-radius: 99px;
+            transition: width 0.4s ease;
+            width: 0%;
+        }
+        .progress-bar-fill.done { background: var(--success); }
+        .progress-meta {
+            display: flex; justify-content: space-between;
+            font-size: 0.8rem; color: var(--text3);
         }
         .progress-message {
-            color: #666;
-            font-size: 0.9em;
-            margin-top: 5px;
-            min-height: 20px;
+            margin-top: 12px;
+            padding: 10px 12px;
+            background: var(--surface2);
+            border-radius: 8px;
+            font-size: 0.82rem;
+            color: var(--text2);
+            min-height: 36px;
+            word-break: break-all;
+        }
+        .item-progress-wrap { margin-top: 12px; display: none; }
+        .item-label { font-size: 0.8rem; color: var(--text3); margin-bottom: 6px; }
+        .item-bar-wrap {
+            background: var(--surface3);
+            border-radius: 99px; overflow: hidden; height: 4px;
+        }
+        .item-bar-fill {
+            height: 100%; border-radius: 99px;
+            background: rgba(255,107,53,0.6);
+            transition: width 0.3s ease; width: 0%;
+        }
+        .stats-grid {
+            display: grid; grid-template-columns: repeat(4, 1fr);
+            gap: 10px; margin-top: 14px;
+        }
+        .stat-box {
+            background: var(--surface2); border-radius: 8px;
+            padding: 10px; text-align: center;
+        }
+        .stat-val { font-size: 1rem; font-weight: 700; color: var(--text); }
+        .stat-lbl { font-size: 0.7rem; color: var(--text3); margin-top: 2px; }
+
+        /* ---- HISTORY ---- */
+        .section-title {
+            font-size: 0.8rem; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 1px; color: var(--text3);
+            margin-bottom: 12px; display: flex; align-items: center;
+            justify-content: space-between;
+        }
+        .history-list {
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        .history-item {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px 14px;
+            display: flex; align-items: center; gap: 12px;
+            cursor: pointer;
+            transition: border-color 0.15s;
+        }
+        .history-item:hover { border-color: var(--accent); }
+        .history-thumb {
+            width: 60px; height: 34px; object-fit: cover;
+            border-radius: 5px; flex-shrink: 0; background: var(--surface3);
+        }
+        .history-info { flex: 1; min-width: 0; }
+        .history-title {
+            font-size: 0.85rem; font-weight: 600;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .history-sub { font-size: 0.72rem; color: var(--text3); margin-top: 2px; }
+        .history-badge {
+            padding: 2px 8px; border-radius: 99px;
+            font-size: 0.7rem; font-weight: 700;
+            background: rgba(34,197,94,0.15); color: #4ade80;
+        }
+        .history-badge.failed { background: rgba(239,68,68,0.15); color: #f87171; }
+
+        /* ---- SKELETON ---- */
+        .skeleton {
+            background: linear-gradient(90deg, var(--surface2) 25%, var(--surface3) 50%, var(--surface2) 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.4s infinite;
+            border-radius: 6px;
+        }
+        @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+        .skeleton-card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 20px;
+            display: flex; gap: 16px;
+        }
+        .skeleton-thumb { width: 180px; height: 102px; flex-shrink: 0; }
+        .skeleton-lines { flex: 1; display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+        .skeleton-line { height: 14px; }
+
+        /* ---- TOAST ---- */
+        #toast-container {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            z-index: 9999; pointer-events: none;
+        }
+        .toast {
+            padding: 10px 18px; border-radius: 99px;
+            font-size: 0.85rem; font-weight: 600;
+            background: var(--surface); border: 1px solid var(--border);
+            color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            pointer-events: auto;
+            animation: slideUp 0.3s ease forwards;
+        }
+        .toast.success { border-color: var(--success); color: #4ade80; }
+        .toast.error   { border-color: var(--accent); color: #f87171; }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        @media (max-width: 600px) {
+            .video-meta { flex-direction: column; }
+            .thumb-wrap { width: 100%; }
+            .app-header { flex-direction: column; gap: 12px; align-items: flex-start; }
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
         }
     </style>
 </head>
 <body>
-<h1>YouTube Downloader</h1>
 
-<form id="fetch-form" method="post" action="">
-    {% csrf_token %}
-    <input id="url-input" type="text" name="url" placeholder="Enter YouTube video or playlist URL"
-           style="width: 350px; padding: 8px;">
-    <button id="fetch-btn" type="submit" class="btn">Fetch</button>
-</form>
+<!-- Toast container -->
+<div id="toast-container"></div>
 
-<div id="result" style="margin-top: 20px;"></div>
+<!-- Header -->
+<header class="app-header">
+    <div class="logo">
+        <div class="logo-icon">▶</div>
+        YTD
+    </div>
+    <div class="cookie-widget">
+        <div class="cookie-dot" id="cookie-dot"></div>
+        <span id="cookie-text">Checking…</span>
+        <button class="btn-ghost" id="refresh-cookies-btn">Refresh</button>
+    </div>
+</header>
+
+<!-- Main -->
+<main class="main-card">
+
+    <!-- Search -->
+    <div id="search-section">
+        <div class="search-box" id="search-box">
+            <span style="font-size:1.1rem; color:var(--text3);">🔗</span>
+            <input id="url-input" type="text" placeholder="Paste YouTube video or playlist URL…" autocomplete="off" autocorrect="off" spellcheck="false">
+            <button class="btn btn-primary" id="fetch-btn">
+                <span id="fetch-label">Fetch</span>
+            </button>
+        </div>
+        <p class="url-hint" id="url-hint">Supports youtube.com and youtu.be links</p>
+    </div>
+
+    <!-- Result -->
+    <div id="result"></div>
+
+    <!-- History -->
+    <div id="history-section" style="margin-top: 32px; display:none;">
+        <div class="section-title">
+            Recent Downloads
+            <button class="btn-ghost" id="clear-history-btn" style="text-transform:none; letter-spacing:0; font-size:0.78rem;">Clear</button>
+        </div>
+        <div class="history-list" id="history-list"></div>
+    </div>
+</main>
 
 <script>
+/* ===========================
+   UTILITIES
+   =========================== */
 function getCookie(name) {
-    let cookieValue = null;
-    if (document.cookie && document.cookie !== '') {
-        const cookies = document.cookie.split(';');
-        for (let i = 0; i < cookies.length; i++) {
-            const cookie = cookies[i].trim();
-            if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                break;
-            }
-        }
-    }
-    return cookieValue;
+    const match = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith(name + '='));
+    return match ? decodeURIComponent(match.split('=')[1]) : null;
 }
 const csrftoken = getCookie('csrftoken');
 
-$("#fetch-form").on("submit", function(e) {
-    e.preventDefault();
-    const url = $("#url-input").val().trim();
-    if (!url) { alert("Please enter a URL"); return; }
-    $("#result").html('<p class="loader">Fetching details…</p>');
+function showToast(msg, type = '') {
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' ' + type : '');
+    el.textContent = msg;
+    document.getElementById('toast-container').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+}
+
+function isValidYouTubeUrl(url) {
+    return /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/.+/.test(url.trim());
+}
+
+function formatBytes(b) {
+    if (!b) return '-';
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+    return (b/1048576).toFixed(1) + ' MB';
+}
+
+function formatTime(sec) {
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return `${m}m ${s < 10 ? '0' : ''}${s}s`;
+}
+
+/* ===========================
+   HISTORY
+   =========================== */
+const HISTORY_KEY = 'ytd_history';
+
+function getHistory() {
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; }
+}
+
+function addToHistory(entry) {
+    let h = getHistory();
+    h = h.filter(x => x.url !== entry.url);
+    h.unshift({ ...entry, ts: Date.now() });
+    h = h.slice(0, 8);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(h));
+    renderHistory();
+}
+
+function renderHistory() {
+    const h = getHistory();
+    const section = document.getElementById('history-section');
+    const list = document.getElementById('history-list');
+    if (!h.length) { section.style.display = 'none'; return; }
+    section.style.display = 'block';
+    list.innerHTML = h.map(item => `
+        <div class="history-item" data-url="${item.url}">
+            ${item.thumb ? `<img class="history-thumb" src="${item.thumb}" loading="lazy">` : `<div class="history-thumb skeleton"></div>`}
+            <div class="history-info">
+                <div class="history-title">${item.title || item.url}</div>
+                <div class="history-sub">${item.quality || ''} · ${new Date(item.ts).toLocaleDateString()}</div>
+            </div>
+            <span class="history-badge ${item.status === 'failed' ? 'failed' : ''}">${item.status === 'failed' ? 'Failed' : 'Downloaded'}</span>
+        </div>
+    `).join('');
+    list.querySelectorAll('.history-item').forEach(el => {
+        el.addEventListener('click', () => {
+            document.getElementById('url-input').value = el.dataset.url;
+            document.getElementById('fetch-btn').click();
+        });
+    });
+}
+
+document.getElementById('clear-history-btn').addEventListener('click', () => {
+    localStorage.removeItem(HISTORY_KEY);
+    renderHistory();
+});
+
+/* ===========================
+   COOKIE STATUS
+   =========================== */
+function checkCookieStatus() {
+    $.ajax({
+        url: "{% url 'youtube_downloader:api_cookie_status' %}",
+        method: "GET",
+        success: function(data) {
+            const dot = document.getElementById('cookie-dot');
+            const text = document.getElementById('cookie-text');
+            dot.className = 'cookie-dot';
+            if (data.fresh) {
+                dot.classList.add('fresh');
+                text.textContent = `Cookies fresh (${data.age_hours.toFixed(1)}h)`;
+            } else if (data.exists) {
+                dot.classList.add('stale');
+                text.textContent = `Cookies stale (${data.age_hours.toFixed(1)}h)`;
+            } else {
+                dot.classList.add('missing');
+                text.textContent = 'Cookies missing';
+            }
+        }
+    });
+}
+
+document.getElementById('refresh-cookies-btn').addEventListener('click', function() {
+    this.textContent = '…';
+    $.ajax({
+        url: "{% url 'youtube_downloader:api_refresh_cookies' %}",
+        method: "POST",
+        headers: { "X-CSRFToken": csrftoken },
+        success: () => { showToast('✅ Cookies refreshed!', 'success'); checkCookieStatus(); },
+        error: () => { showToast('❌ Auto-refresh failed. Export cookies manually.', 'error'); },
+        complete: () => { document.getElementById('refresh-cookies-btn').textContent = 'Refresh'; }
+    });
+});
+
+/* ===========================
+   FETCH VIDEO DETAILS
+   =========================== */
+let currentDownloadKey = null;
+
+function showSkeleton() {
+    document.getElementById('result').innerHTML = `
+        <div class="skeleton-card">
+            <div class="skeleton skeleton-thumb"></div>
+            <div class="skeleton-lines">
+                <div class="skeleton skeleton-line" style="width:80%"></div>
+                <div class="skeleton skeleton-line" style="width:50%"></div>
+                <div class="skeleton skeleton-line" style="width:65%; margin-top:8px"></div>
+            </div>
+        </div>`;
+}
+
+document.getElementById('fetch-btn').addEventListener('click', doFetch);
+document.getElementById('url-input').addEventListener('keydown', e => { if (e.key === 'Enter') doFetch(); });
+
+// Paste-and-go: auto-fetch on paste if looks like a valid YT URL
+document.getElementById('url-input').addEventListener('paste', e => {
+    setTimeout(() => {
+        const val = document.getElementById('url-input').value.trim();
+        if (isValidYouTubeUrl(val)) doFetch();
+    }, 50);
+});
+
+function doFetch() {
+    const url = document.getElementById('url-input').value.trim();
+    if (!url) return;
+
+    if (!isValidYouTubeUrl(url)) {
+        const box = document.getElementById('search-box');
+        box.style.borderColor = 'var(--accent)';
+        document.getElementById('url-hint').textContent = '⚠️ Please enter a valid YouTube URL';
+        document.getElementById('url-hint').style.color = 'var(--accent)';
+        setTimeout(() => {
+            box.style.borderColor = '';
+            document.getElementById('url-hint').textContent = 'Supports youtube.com and youtu.be links';
+            document.getElementById('url-hint').style.color = '';
+        }, 3000);
+        return;
+    }
+
+    const btn = document.getElementById('fetch-btn');
+    const label = document.getElementById('fetch-label');
+    btn.disabled = true;
+    label.textContent = 'Loading…';
+    showSkeleton();
 
     $.ajax({
         url: "{% url 'youtube_downloader:api_playlist_details' %}",
         method: "POST",
         contentType: "application/json",
-        data: JSON.stringify({ url: url }),
+        data: JSON.stringify({ url }),
         headers: { "X-CSRFToken": csrftoken },
         success: function(data) { renderResult(data, url); },
-        error: function() { $("#result").html('<p style="color:red;">Failed to fetch details.</p>'); }
+        error: function(xhr) {
+            let msg = 'Failed to fetch video details.';
+            try {
+                const j = JSON.parse(xhr.responseText);
+                if (j && j.error) msg = j.error;
+            } catch(e) {}
+            document.getElementById('result').innerHTML = `
+                <div style="padding:20px; text-align:center; color:var(--text2);">
+                    <div style="font-size:2rem; margin-bottom:8px;">😕</div>
+                    <div style="font-weight:600; margin-bottom:4px;">Couldn't fetch this URL</div>
+                    <div style="font-size:0.85rem; color:var(--text3);">${msg}</div>
+                    <div style="font-size:0.8rem; color:var(--text3); margin-top:8px;">Try refreshing cookies or checking the URL.</div>
+                </div>`;
+        },
+        complete: function() {
+            btn.disabled = false;
+            label.textContent = 'Fetch';
+        }
     });
-});
+}
 
+/* ===========================
+   RENDER RESULTS
+   =========================== */
 function renderResult(data, sourceUrl) {
-    if (!data) { $("#result").html('<p style="color:red;">No data returned.</p>'); return; }
+    if (!data) {
+        document.getElementById('result').innerHTML = '<p style="color:var(--text2); text-align:center; padding:20px;">No data returned.</p>';
+        return;
+    }
 
-    const pollProgress = (progressKey, progressEl) => {
-        let lastPercent = -1;
-        const poll = () => {
-            $.get("{% url 'youtube_downloader:api_download_progress' %}", { url: progressKey })
-                .done(resp => {
-                    if (!resp) return;
-                    const pct = resp.percent || 0;
-                    const status = resp.status || "";
-                    const message = resp.message || "";
-                    
-                    // Build status text
-                    const statusText = status.charAt(0).toUpperCase() + status.slice(1);
-                    const statusColor = status === "finished" ? "green" : status === "failed" ? "red" : "blue";
-                    
-                    progressEl.html(`
-                        <div class="progress-container">
-                            <div class="progress-status" style="color: ${statusColor};">
-                                ${statusText}: ${pct}%
-                            </div>
-                            <progress value="${pct}" max="100"></progress>
-                            <div class="progress-message">${message || '&nbsp;'}</div>
-                        </div>
-                    `);
-                    
-                    lastPercent = pct;
-                    
-                    // Continue polling unless finished or error
-                    if (status !== "finished" && status !== "error" && status !== "failed") {
-                        setTimeout(poll, 300);
-                    }
-                })
-                .fail(() => setTimeout(poll, 500));
-        };
-        poll();
-    };
+    const isPlaylist = !!(data.video_count && data.videos);
+    const title = data.title || 'Untitled';
+    const thumb = data.thumbnail_url || '';
+    const metaLabel = isPlaylist ? `Playlist · ${data.video_count} videos` : 'Video';
+    const streams = data.streams || [];
 
-    // ---------------- Playlist UI ----------------
-    if (data.video_count && data.videos) {
+    const sortedStreams = streams.slice().sort((a, b) => {
+        const qa = parseInt((a.label || '').match(/(\d{2,4})/)?.[0] || '0', 10);
+        const qb = parseInt((b.label || '').match(/(\d{2,4})/)?.[0] || '0', 10);
+        if (qa !== qb) return qb - qa;
+        return (a.label || '').localeCompare(b.label || '');
+    });
+
+    const defaultQ = data.default_quality;
+    let qualityOpts;
+    if (isPlaylist) {
+        qualityOpts = `<option value="">Fetching qualities…</option>`;
+    } else {
+        qualityOpts = sortedStreams.length
+            ? sortedStreams.map(s => `<option value="${s.format_id}"${defaultQ && s.format_id === defaultQ ? ' selected' : ''}>${s.label}</option>`).join('')
+            : `<option value="">No qualities found</option>`;
+    }
+
+    document.getElementById('result').innerHTML = `
+        <div class="video-card">
+            <div class="video-meta">
+                ${thumb ? `<div class="thumb-wrap"><img src="${thumb}" alt="Thumbnail" loading="lazy"></div>` : ''}
+                <div class="video-info">
+                    <div class="video-title">${title}</div>
+                    <div class="video-badge${isPlaylist ? ' playlist' : ''}">${metaLabel}</div>
+                </div>
+            </div>
+            <div class="download-options">
+                <div class="select-wrap">
+                    <select id="quality-select">${qualityOpts}</select>
+                    <span class="select-arrow">▾</span>
+                </div>
+                <label class="toggle-wrap">
+                    <input type="checkbox" id="audio-only" class="toggle-input">
+                    <div class="toggle"></div>
+                    Audio only
+                </label>
+                <div class="dl-spacer"></div>
+                <button class="btn btn-primary" id="download-btn">⬇ Download${isPlaylist ? ' All' : ''}</button>
+            </div>
+        </div>
+        <div id="progress-area"></div>
+    `;
+
+    if (isPlaylist) {
         const playlistId = sourceUrl || data.id;
-        let html = `<h3>${data.title || "Playlist"}</h3>
-                    <p>${data.video_count} videos found</p>`;
-        if (data.thumbnail_url) html += `<div><img src="${data.thumbnail_url}" class="thumbnail"></div>`;
-        html += `<label>Choose Quality (applies to all videos):</label>
-                 <select id="playlist-quality"><option>Fetching qualities...</option></select><br>
-                 <label><input type="checkbox" id="audio-only"> Audio only (MP3)</label><br>
-                 <button class="btn" id="download-playlist">Download Playlist</button>
-                 <div id="progress"></div>`;
-        $("#result").html(html);
-
-        // Poll available qualities
         const pollQualities = () => {
             $.get("{% url 'youtube_downloader:api_get_qualities' %}", { url: playlistId })
                 .done(resp => {
                     const qualities = resp.qualities || [];
                     if (qualities.length > 0) {
-                        const opts = qualities.map(q => `<option value="${q.id}">${q.label}</option>`).join("");
-                        $("#playlist-quality").html(opts);
-                    } else setTimeout(pollQualities, 1500);
+                        const sorted = qualities.slice().sort((a, b) => {
+                            const qa = parseInt((a.label || '').match(/(\d{2,4})/)?.[0] || '0', 10);
+                            const qb = parseInt((b.label || '').match(/(\d{2,4})/)?.[0] || '0', 10);
+                            return qb - qa;
+                        });
+                        $('#quality-select').html(sorted.map(q => `<option value="${q.id}">${q.label}</option>`).join(''));
+                    } else {
+                        setTimeout(pollQualities, 1500);
+                    }
                 })
                 .fail(() => setTimeout(pollQualities, 2000));
         };
         pollQualities();
-
-        $("#download-playlist").on("click", function() {
-            const selectedQuality = $("#playlist-quality").val();
-            const audioOnly = $("#audio-only").is(":checked");
-            $.ajax({
-                url: "{% url 'youtube_downloader:api_start_playlist_download' %}",
-                type: "POST",
-                contentType: "application/json",
-                data: JSON.stringify({ url: sourceUrl || playlistId, quality: selectedQuality, audio_only: audioOnly }),
-                headers: { "X-CSRFToken": csrftoken },
-                success: function(resp) {
-                    const pk = resp.progress_key || playlistId;
-                    alert("✅ Playlist download started.");
-                    $("#progress").html(`
-                        <div class="progress-container">
-                            <div class="progress-status" style="color: blue;">Starting: 0%</div>
-                            <progress value="0" max="100"></progress>
-                            <div class="progress-message">Initializing download...</div>
-                        </div>
-                    `);
-                    pollProgress(pk, $("#progress"));
-                },
-                error: function(xhr) {
-                    let msg = "❌ Failed to start download";
-                    try { const j = JSON.parse(xhr.responseText); if (j && j.error) msg = "❌ " + j.error; } catch(e){}
-                    $("#result").prepend(`<p style="color:red;">${msg}</p>`);
-                }
-            });
-        });
-
-    } 
-    // ---------------- Single video UI ----------------
-    else if (data.title) {
-        let html = `<h3>${data.title}</h3>`;
-        if (data.thumbnail_url) html += `<div><img src="${data.thumbnail_url}" class="thumbnail"></div>`;
-        const streams = data.streams || [];
-        const opts = streams.length > 0 ? streams.map(s => `<option value="${s.format_id}">${s.label}</option>`).join("") : `<option value="">No qualities found</option>`;
-        html += `<form id="video-download-form">
-                    <label>Choose Quality:</label>
-                    <select name="quality" id="video-quality">${opts}</select><br>
-                    <label><input type="checkbox" id="video-audio-only"> Audio only (MP3)</label><br>
-                    <button type="submit" class="btn">Download</button>
-                 </form>
-                 <div id="video-progress"></div>`;
-        $("#result").html(html);
-
-        $("#video-download-form").on("submit", function(e) {
-            e.preventDefault();
-            const q = $("#video-quality").val();
-            const audioOnly = $("#video-audio-only").is(":checked");
-            $.ajax({
-                url: "{% url 'youtube_downloader:api_start_playlist_download' %}",
-                type: "POST",
-                contentType: "application/json",
-                data: JSON.stringify({ url: sourceUrl || data.id, quality: q, audio_only: audioOnly }),
-                headers: { "X-CSRFToken": csrftoken },
-                success: function(resp) {
-                    const pk = resp.progress_key || data.id;
-                    $("#video-progress").html(`
-                        <div class="progress-container">
-                            <div class="progress-status" style="color: blue;">Starting: 0%</div>
-                            <progress value="0" max="100"></progress>
-                            <div class="progress-message">Initializing download...</div>
-                        </div>
-                    `);
-                    pollProgress(pk, $("#video-progress"));
-                },
-                error: function(xhr) {
-                    let msg = "❌ Failed to start download";
-                    try { const j = JSON.parse(xhr.responseText); if (j && j.error) msg = "❌ " + j.error; } catch(e){}
-                    $("#video-progress").prepend(`<p style="color:red;">${msg}</p>`);
-                }
-            });
-        });
-    } 
-    else {
-        $("#result").html('<p>Could not identify as playlist or video.</p>');
     }
+
+    document.getElementById('download-btn').addEventListener('click', function() {
+        const quality = document.getElementById('quality-select').value;
+        const audioOnly = document.getElementById('audio-only').checked;
+        const dl_url = sourceUrl || data.id;
+        this.disabled = true;
+        this.textContent = 'Starting…';
+
+        $.ajax({
+            url: "{% url 'youtube_downloader:api_start_playlist_download' %}",
+            type: "POST",
+            contentType: "application/json",
+            data: JSON.stringify({ url: dl_url, quality, audio_only: audioOnly }),
+            headers: { "X-CSRFToken": csrftoken },
+            success: function(resp) {
+                const pk = resp.progress_key || dl_url;
+                currentDownloadKey = pk;
+                showToast('⬇ Download started!', 'success');
+                startProgress(pk, {
+                    title,
+                    thumb,
+                    url: sourceUrl,
+                    quality: document.getElementById('quality-select').options[document.getElementById('quality-select').selectedIndex]?.text
+                });
+            },
+            error: function(xhr) {
+                let msg = '❌ Failed to start download';
+                try { const j = JSON.parse(xhr.responseText); if (j && j.error) msg = '❌ ' + j.error; } catch(e) {}
+                showToast(msg, 'error');
+                document.getElementById('download-btn').disabled = false;
+                document.getElementById('download-btn').textContent = isPlaylist ? '⬇ Download All' : '⬇ Download';
+            }
+        });
+    });
 }
+
+/* ===========================
+   PROGRESS
+   =========================== */
+function startProgress(progressKey, meta) {
+    const area = document.getElementById('progress-area');
+    area.innerHTML = `
+        <div class="progress-card" id="progress-card">
+            <div class="progress-header">
+                <span class="status-badge starting">Starting</span>
+                <span class="overall-percent" style="color:var(--text2)">0%</span>
+            </div>
+            <div class="progress-bar-wrap">
+                <div class="progress-bar-fill" id="pbar" style="width:0%"></div>
+            </div>
+            <div class="progress-meta">
+                <span id="p-elapsed">0m 00s</span>
+                <span id="p-eta">ETA: calculating…</span>
+                <span id="p-speed">—</span>
+            </div>
+            <div class="item-progress-wrap" id="item-wrap">
+                <div class="item-label" id="item-label">Preparing…</div>
+                <div class="item-bar-wrap"><div class="item-bar-fill" id="ibar"></div></div>
+            </div>
+            <div class="progress-message" id="p-msg">Waiting for updates…</div>
+            <div class="stats-grid" id="stats-grid" style="display:none">
+                <div class="stat-box"><div class="stat-val" id="s-speed">—</div><div class="stat-lbl">Speed</div></div>
+                <div class="stat-box"><div class="stat-val" id="s-items">0</div><div class="stat-lbl">Completed</div></div>
+                <div class="stat-box"><div class="stat-val" id="s-elapsed">0m 00s</div><div class="stat-lbl">Elapsed</div></div>
+                <div class="stat-box"><div class="stat-val" id="s-eta">—</div><div class="stat-lbl">ETA</div></div>
+            </div>
+        </div>`;
+
+    const startTime = Date.now();
+    let lastPercent = 0, lastUpdateTime = startTime;
+
+    const poll = () => {
+        $.get("{% url 'youtube_downloader:api_download_progress' %}", { url: progressKey })
+            .done(resp => {
+                if (!resp) { setTimeout(poll, 500); return; }
+
+                const now = Date.now();
+                const elapsed = (now - startTime) / 1000;
+                const percent = resp.percent || 0;
+                const status = (resp.status || 'idle').toLowerCase();
+                const message = resp.message || '';
+                const speed = resp.speed || '—';
+
+                // Badge
+                const badge = document.querySelector('.status-badge');
+                if (badge) {
+                    badge.className = 'status-badge ' + status;
+                    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+                }
+
+                // Bar
+                document.querySelector('.overall-percent').textContent = percent + '%';
+                const pbar = document.getElementById('pbar');
+                if (pbar) {
+                    pbar.style.width = percent + '%';
+                    if (status === 'finished') pbar.classList.add('done');
+                }
+
+                // Timing
+                const elStr = formatTime(elapsed);
+                document.getElementById('p-elapsed').textContent = elStr;
+                document.getElementById('s-elapsed').textContent = elStr;
+                document.getElementById('p-speed').textContent = speed;
+                document.getElementById('s-speed').textContent = speed;
+
+                if (status === 'finished') {
+                    document.getElementById('p-eta').textContent = 'ETA: done ✓';
+                    document.getElementById('s-eta').textContent = 'Done ✓';
+                } else if (percent > lastPercent) {
+                    const delta = (now - lastUpdateTime) / 1000;
+                    const rate = (percent - lastPercent) / (delta || 1);
+                    const etaSec = rate > 0 ? (100 - percent) / rate : 0;
+                    const etaStr = etaSec > 0 ? formatTime(etaSec) : '—';
+                    document.getElementById('p-eta').textContent = 'ETA: ' + etaStr;
+                    document.getElementById('s-eta').textContent = etaStr;
+                    lastPercent = percent; lastUpdateTime = now;
+                }
+
+                // Item progress
+                const itemMatch = message.match(/\[(\d+)\/(\d+)\]/);
+                if (itemMatch) {
+                    const itemWrap = document.getElementById('item-wrap');
+                    if (itemWrap) { itemWrap.style.display = 'block'; }
+                    const itemLabel = document.getElementById('item-label');
+                    if (itemLabel) itemLabel.textContent = `Item ${itemMatch[1]} of ${itemMatch[2]}`;
+                    const sItems = document.getElementById('s-items');
+                    if (sItems) sItems.textContent = itemMatch[1];
+                    const statsGrid = document.getElementById('stats-grid');
+                    if (statsGrid) statsGrid.style.display = 'grid';
+                }
+
+                // Item bar
+                const itemPctMatch = message.match(/(\d+(?:\.\d+)?)%/);
+                if (itemPctMatch) {
+                    const ib = document.getElementById('ibar');
+                    if (ib) ib.style.width = itemPctMatch[1] + '%';
+                }
+
+                document.getElementById('p-msg').textContent = message || 'Processing…';
+
+                // Done / failed
+                if (['finished', 'failed', 'error'].includes(status)) {
+                    if (status === 'finished') {
+                        showToast('✅ Download complete!', 'success');
+                        addToHistory({ url: meta.url, title: meta.title, thumb: meta.thumb, quality: meta.quality, status: 'done' });
+                    } else {
+                        showToast('❌ Download failed', 'error');
+                        addToHistory({ url: meta.url, title: meta.title, thumb: meta.thumb, status: 'failed' });
+                    }
+                } else {
+                    setTimeout(poll, 400);
+                }
+            })
+            .fail(() => setTimeout(poll, 600));
+    };
+    poll();
+}
+
+/* ===========================
+   INIT
+   =========================== */
+$(document).ready(function() {
+    checkCookieStatus();
+    setInterval(checkCookieStatus, 300000);
+    renderHistory();
+});
 </script>
 </body>
 </html>
